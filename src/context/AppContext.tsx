@@ -1,0 +1,136 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { ApiRequestError, fetchSources } from '../api/client';
+import type { SoftkomikCategory, SourceInfo } from '../api/types';
+
+interface AppContextValue {
+  sources: SourceInfo[];
+  sourcesLoading: boolean;
+  sourcesError: ApiRequestError | null;
+  reloadSources: () => void;
+  activeSourceId: string;
+  activeSource: SourceInfo | null;
+  setActiveSourceId: (id: string) => void;
+  softkomikCategory: SoftkomikCategory;
+  setSoftkomikCategory: (cat: SoftkomikCategory) => void;
+  nsfwConfirmed: boolean;
+  confirmNsfw: () => void;
+  sourcePickerOpen: boolean;
+  setSourcePickerOpen: (open: boolean) => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+const STORAGE_SOURCE_KEY = 'yomika.activeSource';
+const STORAGE_CATEGORY_KEY = 'yomika.softkomikCategory';
+const SESSION_NSFW_KEY = 'yomika.nsfwConfirmed';
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [sources, setSources] = useState<SourceInfo[]>([]);
+  const [sourcesLoading, setSourcesLoading] = useState(true);
+  const [sourcesError, setSourcesError] = useState<ApiRequestError | null>(null);
+  const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
+
+  const [activeSourceId, setActiveSourceIdState] = useState<string>(() => {
+    return localStorage.getItem(STORAGE_SOURCE_KEY) || 'komiku';
+  });
+
+  const [softkomikCategory, setSoftkomikCategoryState] = useState<SoftkomikCategory>(() => {
+    const saved = localStorage.getItem(STORAGE_CATEGORY_KEY) as SoftkomikCategory | null;
+    return saved && ['all', 'normal', 'sensitive', 'nsfw'].includes(saved) ? saved : 'normal';
+  });
+
+  const [nsfwConfirmed, setNsfwConfirmed] = useState<boolean>(() => {
+    return sessionStorage.getItem(SESSION_NSFW_KEY) === 'true';
+  });
+
+  const loadSources = useCallback((signal?: AbortSignal) => {
+    setSourcesLoading(true);
+    setSourcesError(null);
+    fetchSources(signal)
+      .then((list) => {
+        setSources(list);
+        setActiveSourceIdState((prev) => {
+          if (list.some((s) => s.id === prev)) return prev;
+          const fallback = list.find((s) => s.id === 'komiku')?.id || list[0]?.id || 'komiku';
+          localStorage.setItem(STORAGE_SOURCE_KEY, fallback);
+          return fallback;
+        });
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setSourcesError(
+          err instanceof ApiRequestError
+            ? err
+            : new ApiRequestError('Gagal memuat daftar sumber manga.', 'UNKNOWN_ERROR', 500),
+        );
+      })
+      .finally(() => {
+        if (!signal?.aborted) setSourcesLoading(false);
+      });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadSources(controller.signal);
+    return () => controller.abort();
+  }, [loadSources]);
+
+  const setActiveSourceId = useCallback((id: string) => {
+    setActiveSourceIdState(id);
+    localStorage.setItem(STORAGE_SOURCE_KEY, id);
+  }, []);
+
+  const setSoftkomikCategory = useCallback((cat: SoftkomikCategory) => {
+    setSoftkomikCategoryState(cat);
+    localStorage.setItem(STORAGE_CATEGORY_KEY, cat);
+  }, []);
+
+  const confirmNsfw = useCallback(() => {
+    setNsfwConfirmed(true);
+    sessionStorage.setItem(SESSION_NSFW_KEY, 'true');
+  }, []);
+
+  const activeSource = useMemo(() => {
+    return sources.find((s) => s.id === activeSourceId) || null;
+  }, [sources, activeSourceId]);
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      sources,
+      sourcesLoading,
+      sourcesError,
+      reloadSources: () => loadSources(),
+      activeSourceId,
+      activeSource,
+      setActiveSourceId,
+      softkomikCategory,
+      setSoftkomikCategory,
+      nsfwConfirmed,
+      confirmNsfw,
+      sourcePickerOpen,
+      setSourcePickerOpen,
+    }),
+    [
+      sources,
+      sourcesLoading,
+      sourcesError,
+      loadSources,
+      activeSourceId,
+      activeSource,
+      setActiveSourceId,
+      softkomikCategory,
+      setSoftkomikCategory,
+      nsfwConfirmed,
+      confirmNsfw,
+      sourcePickerOpen,
+    ],
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}

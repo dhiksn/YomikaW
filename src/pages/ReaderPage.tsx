@@ -1,0 +1,633 @@
+import {
+  ArrowLeftToLine,
+  ArrowRightToLine,
+  ChevronLeft,
+  ChevronRight,
+  Home,
+  Info,
+  Maximize2,
+  Minimize2,
+  MoveVertical,
+  RefreshCw,
+  Scan,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import {
+  extractChapterSegment,
+  fetchChapterPages,
+  fetchMangaDetail,
+  getPageImageCandidates,
+  MULTI_CDN_CONFIG,
+  SLOW_CHAPTER_SOURCES,
+} from '../api/client';
+import type { ChapterItem, ChapterPagesData } from '../api/types';
+import { ErrorState } from '../components/ErrorState';
+import { SmartImage } from '../components/SmartImage';
+import './ReaderPage.css';
+
+interface LocationState {
+  chapters?: ChapterItem[];
+  mangaTitle?: string;
+}
+
+type ReadMode = 'rtl' | 'vertical' | 'ltr';
+type WidthMode = 'compact' | 'standard' | 'wide';
+
+const WIDTH_LABELS: Record<WidthMode, string> = {
+  compact: 'Lebar: 700px',
+  standard: 'Lebar: 860px',
+  wide: 'Lebar: 1120px',
+};
+
+export function ReaderPage() {
+  const { source = '', slug = '', chapter = '' } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const state = (location.state as LocationState | null) || null;
+
+  const [chapters, setChapters] = useState<ChapterItem[]>(state?.chapters || []);
+  const [mangaTitle, setMangaTitle] = useState<string>(state?.mangaTitle || '');
+  const [data, setData] = useState<ChapterPagesData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+
+  const cdnConfig = MULTI_CDN_CONFIG[source];
+  const [selectedCdn, setSelectedCdn] = useState<string>(cdnConfig?.defaults[0] || '');
+
+  const [dockVisible, setDockVisible] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [readMode, setReadMode] = useState<ReadMode>('vertical');
+  const [widthMode, setWidthMode] = useState<WidthMode>('standard');
+  const [currentPageIdx, setCurrentPageIdx] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const lastScrollY = useRef(0);
+
+  useEffect(() => {
+    setSelectedCdn(MULTI_CDN_CONFIG[source]?.defaults[0] || '');
+  }, [source]);
+
+  useEffect(() => {
+    if (state?.chapters && state.chapters.length > 0) {
+      setChapters(state.chapters);
+      if (state.mangaTitle) setMangaTitle(state.mangaTitle);
+      return;
+    }
+    if (!source || !slug) return;
+    const controller = new AbortController();
+    fetchMangaDetail(source, slug, controller.signal)
+      .then((detail) => {
+        setChapters(detail.chapters || []);
+        if (detail.title) setMangaTitle(detail.title);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => controller.abort();
+  }, [source, slug, state?.chapters, state?.mangaTitle]);
+
+  const loadChapter = useCallback(
+    (signal?: AbortSignal) => {
+      if (!source || !slug || !chapter) return;
+      setLoading(true);
+      setError(null);
+      setCurrentPageIdx(0);
+      window.scrollTo({ top: 0 });
+
+      const options: { cdn?: string; server?: string; signal?: AbortSignal } = { signal };
+      if (cdnConfig && selectedCdn) {
+        if (cdnConfig.param === 'cdn') options.cdn = selectedCdn;
+        if (cdnConfig.param === 'server') options.server = selectedCdn;
+      }
+
+      fetchChapterPages(source, slug, chapter, options)
+        .then((res) => {
+          setData(res);
+        })
+        .catch((err) => {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          setError(err);
+        })
+        .finally(() => {
+          if (!signal?.aborted) setLoading(false);
+        });
+    },
+    [source, slug, chapter, cdnConfig, selectedCdn],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadChapter(controller.signal);
+    return () => controller.abort();
+  }, [loadChapter]);
+
+  // Track fullscreen state
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  };
+
+  const cycleWidthMode = () => {
+    setWidthMode((prev) =>
+      prev === 'compact' ? 'standard' : prev === 'standard' ? 'wide' : 'compact',
+    );
+  };
+
+  // Scroll progress & auto-hide dock
+  useEffect(() => {
+    const onScroll = () => {
+      if (readMode !== 'vertical') return;
+      const y = window.scrollY;
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = docHeight > 0 ? Math.min(100, Math.max(0, Math.round((y / docHeight) * 100))) : 0;
+      setScrollProgress(pct);
+
+      if (!panelOpen) {
+        if (y > lastScrollY.current + 24 && y > 120) {
+          setDockVisible(false);
+        } else if (y < lastScrollY.current - 24 || y < 60) {
+          setDockVisible(true);
+        }
+      }
+      lastScrollY.current = y;
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [readMode, panelOpen]);
+
+  // Update progress bar in single-page modes
+  useEffect(() => {
+    if (readMode === 'vertical') return;
+    const total = data?.pages?.length || 0;
+    if (total > 0) {
+      setScrollProgress(Math.round(((currentPageIdx + 1) / total) * 100));
+    }
+  }, [readMode, currentPageIdx, data?.pages?.length]);
+
+  const { prevChapter, nextChapter } = useMemo(() => {
+    if (!chapters.length) return { prevChapter: null, nextChapter: null };
+    const idx = chapters.findIndex((c) => extractChapterSegment(slug, c) === chapter);
+    if (idx === -1) return { prevChapter: null, nextChapter: null };
+    return {
+      prevChapter: idx < chapters.length - 1 ? chapters[idx + 1] : null,
+      nextChapter: idx > 0 ? chapters[idx - 1] : null,
+    };
+  }, [chapters, slug, chapter]);
+
+  const goToChapter = useCallback(
+    (ch: ChapterItem | null) => {
+      if (!ch) return;
+      const segment = extractChapterSegment(slug, ch);
+      navigate(
+        `/read/${encodeURIComponent(source)}/${encodeURIComponent(slug)}/${encodeURIComponent(segment)}`,
+        { state: { chapters, mangaTitle } },
+      );
+    },
+    [navigate, source, slug, chapters, mangaTitle],
+  );
+
+  // Keyboard navigation
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return;
+      if (e.key === 'Escape' && panelOpen) {
+        setPanelOpen(false);
+        return;
+      }
+      const total = data?.pages?.length || 0;
+      if (readMode === 'vertical') {
+        if (e.key === 'ArrowLeft' && prevChapter) goToChapter(prevChapter);
+        if (e.key === 'ArrowRight' && nextChapter) goToChapter(nextChapter);
+      } else if (total > 0) {
+        const goNextPage = () => {
+          if (currentPageIdx < total - 1) setCurrentPageIdx((p) => p + 1);
+          else if (nextChapter) goToChapter(nextChapter);
+        };
+        const goPrevPage = () => {
+          if (currentPageIdx > 0) setCurrentPageIdx((p) => p - 1);
+          else if (prevChapter) goToChapter(prevChapter);
+        };
+        if (e.key === 'ArrowRight') {
+          if (readMode === 'ltr') goNextPage();
+          else goPrevPage();
+        } else if (e.key === 'ArrowLeft') {
+          if (readMode === 'ltr') goPrevPage();
+          else goNextPage();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [panelOpen, readMode, currentPageIdx, data?.pages?.length, prevChapter, nextChapter, goToChapter]);
+
+  const cdnOptions = useMemo(() => {
+    const raw =
+      data?.availableCdns?.length
+        ? data.availableCdns
+        : data?.availableServers?.length
+          ? data.availableServers
+          : cdnConfig?.defaults || [];
+    return raw.map((opt) =>
+      typeof opt === 'string' ? { id: opt, name: opt } : { id: opt.id, name: opt.name || opt.id },
+    );
+  }, [data?.availableCdns, data?.availableServers, cdnConfig]);
+
+  const isSlowSource = SLOW_CHAPTER_SOURCES.has(source);
+  const detailUrl = `/manga/${encodeURIComponent(source)}/${encodeURIComponent(slug)}`;
+  const totalPages = data?.pages?.length || 0;
+  const displayTitle = mangaTitle || data?.title || `Chapter ${chapter}`;
+
+  return (
+    <div className="reader-root">
+      {/* Slim Top Progress Indicator */}
+      <div className="reader-progress-track" aria-hidden="true">
+        <div className="reader-progress-fill" style={{ width: `${scrollProgress}%` }} />
+      </div>
+
+      {/* Floating Right Icon Dock (atsu.moe style) */}
+      {!panelOpen && (
+        <aside
+          aria-label="Kontrol cepat reader"
+          className={`reader-dock ${dockVisible ? '' : 'is-hidden'}`}
+        >
+          <button
+            type="button"
+            className="reader-dock-btn"
+            onClick={() => setPanelOpen(true)}
+            title="Pengaturan & Navigasi Chapter"
+            aria-label="Buka pengaturan reader"
+          >
+            <SlidersHorizontal size={17} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            className={`reader-dock-btn ${isFullscreen ? 'is-active' : ''}`}
+            onClick={toggleFullscreen}
+            title={isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
+            aria-label={isFullscreen ? 'Keluar layar penuh' : 'Mode layar penuh'}
+          >
+            {isFullscreen ? <Minimize2 size={17} aria-hidden="true" /> : <Maximize2 size={17} aria-hidden="true" />}
+          </button>
+
+          <Link
+            to={detailUrl}
+            className="reader-dock-btn"
+            title="Detail Manga & Daftar Chapter"
+            aria-label="Detail manga"
+          >
+            <Info size={17} aria-hidden="true" />
+          </Link>
+
+          <Link
+            to="/"
+            className="reader-dock-btn"
+            title="Beranda"
+            aria-label="Kembali ke beranda"
+          >
+            <Home size={17} aria-hidden="true" />
+          </Link>
+
+          <button
+            type="button"
+            className="reader-dock-btn"
+            onClick={cycleWidthMode}
+            title={WIDTH_LABELS[widthMode]}
+            aria-label={`Ubah lebar halaman (${WIDTH_LABELS[widthMode]})`}
+          >
+            <Scan size={17} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            className="reader-dock-btn"
+            onClick={() => loadChapter()}
+            title="Muat Ulang Chapter"
+            aria-label="Muat ulang chapter"
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+          </button>
+        </aside>
+      )}
+
+      {/* Floating Compact Control Popover */}
+      {panelOpen && (
+        <section
+          role="dialog"
+          aria-label="Pengaturan reader"
+          className="reader-popover"
+        >
+          <div className="reader-pop-header">
+            <h1 className="reader-pop-title" title={displayTitle}>
+              {displayTitle}
+            </h1>
+            <button
+              type="button"
+              className="reader-pop-close"
+              onClick={() => setPanelOpen(false)}
+              aria-label="Tutup pengaturan reader"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Reading Mode */}
+          <div className="reader-mode-row" role="group" aria-label="Mode baca">
+            <button
+              type="button"
+              className={`reader-mode-btn ${readMode === 'rtl' ? 'is-active' : ''}`}
+              onClick={() => setReadMode('rtl')}
+              title="Halaman Tunggal (Kanan ke Kiri)"
+            >
+              <ArrowLeftToLine size={15} aria-hidden="true" />
+              <span>RTL</span>
+            </button>
+            <button
+              type="button"
+              className={`reader-mode-btn ${readMode === 'vertical' ? 'is-active' : ''}`}
+              onClick={() => setReadMode('vertical')}
+              title="Gulir Vertikal (Webtoon)"
+            >
+              <MoveVertical size={15} aria-hidden="true" />
+              <span>Vertikal</span>
+            </button>
+            <button
+              type="button"
+              className={`reader-mode-btn ${readMode === 'ltr' ? 'is-active' : ''}`}
+              onClick={() => setReadMode('ltr')}
+              title="Halaman Tunggal (Kiri ke Kanan)"
+            >
+              <ArrowRightToLine size={15} aria-hidden="true" />
+              <span>LTR</span>
+            </button>
+          </div>
+
+          {/* Chapter Navigation + Dropdown */}
+          <div className="reader-ch-row">
+            <button
+              type="button"
+              className="reader-ch-arrow"
+              disabled={!prevChapter}
+              onClick={() => goToChapter(prevChapter)}
+              aria-label="Chapter sebelumnya"
+              title="Chapter sebelumnya"
+            >
+              <ChevronLeft size={16} aria-hidden="true" />
+            </button>
+
+            <select
+              aria-label="Pilih chapter"
+              className="reader-pop-select"
+              value={chapter}
+              onChange={(e) => {
+                const target = chapters.find(
+                  (c) => extractChapterSegment(slug, c) === e.target.value,
+                );
+                if (target) goToChapter(target);
+              }}
+            >
+              {chapters.length > 0 ? (
+                chapters.map((c) => {
+                  const seg = extractChapterSegment(slug, c);
+                  return (
+                    <option key={seg} value={seg}>
+                      {c.title}
+                    </option>
+                  );
+                })
+              ) : (
+                <option value={chapter}>Chapter {chapter}</option>
+              )}
+            </select>
+
+            <button
+              type="button"
+              className="reader-ch-arrow"
+              disabled={!nextChapter}
+              onClick={() => goToChapter(nextChapter)}
+              aria-label="Chapter berikutnya"
+              title="Chapter berikutnya"
+            >
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Width Mode + Progress */}
+          <div className="reader-pop-row">
+            <select
+              aria-label="Lebar tampilan"
+              className="reader-pop-select"
+              value={widthMode}
+              onChange={(e) => setWidthMode(e.target.value as WidthMode)}
+            >
+              <option value="compact">Lebar: 700px</option>
+              <option value="standard">Lebar: 860px</option>
+              <option value="wide">Lebar: 1120px</option>
+            </select>
+            <span className="reader-pop-stat">
+              {readMode === 'vertical'
+                ? `${scrollProgress}%`
+                : `${currentPageIdx + 1}/${totalPages || 1}`}
+            </span>
+          </div>
+
+          {/* CDN / Server Switcher (Softkomik / Shinigami / Komiku) */}
+          {cdnConfig && cdnOptions.length > 0 && (
+            <select
+              aria-label={`Pilih ${cdnConfig.label}`}
+              className="reader-pop-select reader-cdn-select"
+              value={selectedCdn}
+              onChange={(e) => setSelectedCdn(e.target.value)}
+            >
+              {cdnOptions.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {cdnConfig.label}: {opt.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </section>
+      )}
+
+      {/* Main Reader Canvas */}
+      <main
+        className={`reader-canvas width-${widthMode}`}
+        onClick={() => {
+          if (panelOpen) {
+            setPanelOpen(false);
+          } else {
+            setDockVisible((v) => !v);
+          }
+        }}
+      >
+        {loading ? (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              minHeight: '85dvh',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 'var(--space-4)',
+              padding: 'var(--space-6)',
+              textAlign: 'center',
+            }}
+          >
+            <div className="reader-spinner" role="status" aria-label="Memuat halaman chapter" />
+            <div>
+              <p style={{ fontSize: 'var(--text-base)', fontWeight: 700 }}>
+                Memuat Halaman Chapter...
+              </p>
+              <p
+                style={{
+                  fontSize: 'var(--text-sm)',
+                  color: 'var(--text-secondary)',
+                  maxWidth: '44ch',
+                  marginTop: 'var(--space-1)',
+                }}
+              >
+                {isSlowSource
+                  ? `Sumber ${source} memerlukan verifikasi browser (estimasi 15–60 detik). Mohon tunggu sebentar.`
+                  : 'Mengambil gambar chapter melalui proxy aman...'}
+              </p>
+            </div>
+          </div>
+        ) : error ? (
+          <div
+            style={{ width: '100%', paddingInline: 'var(--space-4)', paddingTop: 'var(--space-10)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <ErrorState
+              error={error}
+              onRetry={() => loadChapter()}
+              action={
+                <Link
+                  to={detailUrl}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    minHeight: 44,
+                    padding: '0 var(--space-5)',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-surface-elevated)',
+                    border: '1px solid var(--border-default)',
+                    fontSize: 'var(--text-sm)',
+                    fontWeight: 600,
+                  }}
+                >
+                  Kembali ke Detail
+                </Link>
+              }
+            />
+          </div>
+        ) : !data?.pages || data.pages.length === 0 ? (
+          <div
+            style={{ width: '100%', paddingInline: 'var(--space-4)', paddingTop: 'var(--space-10)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <ErrorState
+              error={new Error('Halaman chapter kosong atau tidak tersedia.')}
+              onRetry={() => loadChapter()}
+            />
+          </div>
+        ) : readMode === 'vertical' ? (
+          <>
+            {data.pages.map((page, idx) => {
+              const { primary, fallback } = getPageImageCandidates(page);
+              return (
+                <div key={`${page.page}-${idx}`} className="reader-page-wrap">
+                  <SmartImage
+                    primarySrc={primary}
+                    fallbackSrc={fallback}
+                    alt={`Halaman ${page.page || idx + 1}`}
+                    className="reader-page-img"
+                    loading={idx < 3 ? 'eager' : 'lazy'}
+                  />
+                </div>
+              );
+            })}
+
+            <div className="reader-end-nav" onClick={(e) => e.stopPropagation()}>
+              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                Akhir dari {data.title || `Chapter ${chapter}`}
+              </p>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', justifyContent: 'center' }}>
+                <button
+                  type="button"
+                  disabled={!prevChapter}
+                  onClick={() => goToChapter(prevChapter)}
+                  className="reader-nav-btn"
+                >
+                  <ChevronLeft size={15} aria-hidden="true" />
+                  Sebelumnya
+                </button>
+                <Link to={detailUrl} className="reader-nav-btn">
+                  Daftar Chapter
+                </Link>
+                <button
+                  type="button"
+                  disabled={!nextChapter}
+                  onClick={() => goToChapter(nextChapter)}
+                  className="reader-nav-btn is-primary"
+                >
+                  Berikutnya
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          /* Single-page RTL / LTR mode */
+          <div
+            className="reader-single-page"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (panelOpen) {
+                setPanelOpen(false);
+                return;
+              }
+              const rect = e.currentTarget.getBoundingClientRect();
+              const clickLeft = e.clientX - rect.left < rect.width / 2;
+              const forward = readMode === 'ltr' ? !clickLeft : clickLeft;
+              if (forward) {
+                if (currentPageIdx < totalPages - 1) setCurrentPageIdx((p) => p + 1);
+                else if (nextChapter) goToChapter(nextChapter);
+              } else {
+                if (currentPageIdx > 0) setCurrentPageIdx((p) => p - 1);
+                else if (prevChapter) goToChapter(prevChapter);
+              }
+            }}
+          >
+            {(() => {
+              const page = data.pages[currentPageIdx] || data.pages[0];
+              const { primary, fallback } = getPageImageCandidates(page);
+              return (
+                <SmartImage
+                  primarySrc={primary}
+                  fallbackSrc={fallback}
+                  alt={`Halaman ${page.page || currentPageIdx + 1}`}
+                  className="reader-page-img"
+                  loading="eager"
+                />
+              );
+            })()}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

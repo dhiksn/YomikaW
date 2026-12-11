@@ -1,0 +1,96 @@
+/* ==========================================================================
+   YOMIKA DESIGN TOKENS — "Sumi-e Editorial Studio"
+   4/8pt spacing scale, AA contrast on dark obsidian surfaces, warm ink text
+   ========================================================================== */
+
+:root {
+  /* Color Palette — Surfaces */
+  --bg-canvas: #0b0b0d;
+  --bg-reader: #050507;
+  --bg-surface: #131317;
+  --bg-surface-elevated: #1b1b21;
+  --bg-surface-hover: #23232b;
+  --bg-glass: rgba(11, 11, 13, 0.84);
+  --bg-overlay: rgba(5, 5, 7, 0.78);
+
+  /* Color Palette — Borders & Hairlines */
+  --border-subtle: rgba(243, 239, 230, 0.08);
+  --border-default: rgba(243, 239, 230, 0.14);
+  --border-strong: rgba(243, 239, 230, 0.24);
+
+  /* Color Palette — Typography (AA+ contrast against #0B0B0D & #131317) */
+  --text-primary: #f3efe6;      /* Warm rice paper ~16:1 contrast */
+  --text-secondary: #b4afa6;    /* Warm stone ~8.2:1 contrast */
+  --text-muted: #7c7871;        /* Muted sumi ~4.6:1 contrast */
+  --text-on-accent: #ffffff;
+
+  /* Color Palette — Brand & Semantic Accents */
+  --accent-primary: #e5383b;    /* Japanese Hanko Vermilion */
+  --accent-primary-hover: #f04e51;
+  --accent-primary-soft: rgba(229, 56, 59, 0.14);
+  --accent-primary-border: rgba(229, 56, 59, 0.38);
+
+  --accent-amber: #e9a84c;      /* Rating star & warm highlight */
+  --accent-amber-soft: rgba(233, 168, 76, 0.14);
+
+  --status-ongoing: #38b28b;
+  --status-ongoing-soft: rgba(56, 178, 139, 0.14);
+  --status-completed: #5c9ce6;
+  --status-completed-soft: rgba(92, 156, 230, 0.14);
+  --status-warning: #e9a84c;
+  --status-danger: #f05252;
+  --status-danger-soft: rgba(240, 82, 82, 0.14);
+
+  /* Typography Families */
+  --font-display: 'Syne', 'Noto Sans JP', sans-serif;
+  --font-body: 'Plus Jakarta Sans', 'Noto Sans JP', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Type Scale */
+  --text-xs: 0.75rem;      /* 12px */
+  --text-sm: 0.875rem;     /* 14px */
+  --text-base: 1rem;       /* 16px */
+  --text-lg: 1.125rem;     /* 18px */
+  --text-xl: 1.25rem;      /* 20px */
+  --text-2xl: 1.5rem;      /* 24px */
+  --text-3xl: 2rem;        /* 32px */
+  --text-4xl: 2.5rem;      /* 40px */
+
+  /* Spacing Scale (4pt / 8pt) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Radii */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  /* Elevation & Shadows */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.68);
+  --shadow-focus: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent-primary);
+
+  /* Motion */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 150ms;
+  --duration-base: 240ms;
+  --duration-slow: 380ms;
+
+  /* Layout */
+  --container-max: 1320px;
+  --header-height: 64px;
+  --bottom-nav-height: 64px;
+}
