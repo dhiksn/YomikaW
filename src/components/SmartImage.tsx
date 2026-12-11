@@ -94,10 +94,6 @@ export function SmartImage({
         referrerPolicy={stage === 'primary' ? referrerPolicy : undefined}
         fetchPriority={fetchPriority}
         className={className}
-        style={{
-          opacity: loaded ? 1 : 0,
-          transition: 'opacity 180ms ease-out',
-        }}
         onLoad={() => setLoaded(true)}
         onError={() => {
           if (stage === 'primary' && fallbackSrc) {

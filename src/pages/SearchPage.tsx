@@ -61,7 +61,11 @@ export function SearchPage() {
           setPagination(undefined);
           setEmptyMessage(res.emptyMessage);
         } else {
-          setItems((prev) => (append ? [...prev, ...res.items] : res.items));
+          setItems((prev) => {
+            if (!append) return res.items;
+            const seen = new Set(prev.map((m) => m.slug));
+            return [...prev, ...res.items.filter((m) => !seen.has(m.slug))];
+          });
           setPagination(res.pagination);
         }
       } catch (err) {
