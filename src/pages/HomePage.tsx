@@ -1,12 +1,14 @@
-import { AlertTriangle, Layers, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChevronRight, Layers, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchListing } from '../api/client';
-import type { MangaItem, PaginationInfo, SoftkomikCategory, SortOption } from '../api/types';
+import { Link } from 'react-router-dom';
+import { fetchListing, getCoverImageCandidates } from '../api/client';
+import type { MangaItem, PaginationInfo, ReadingHistoryEntry, SoftkomikCategory, SortOption } from '../api/types';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
 import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { MangaCard } from '../components/MangaCard';
 import { MangaGridSkeleton } from '../components/Skeleton';
+import { SmartImage } from '../components/SmartImage';
 import { SortTabs } from '../components/SortTabs';
 import { SourceIcon } from '../components/SourceIcon';
 import { useApp } from '../context/AppContext';
@@ -19,6 +21,36 @@ const SOFTKOMIK_CATEGORIES: Array<{ id: SoftkomikCategory; label: string }> = [
 ];
 
 const EMPTY_SORTS: SortOption[] = [];
+const CONTINUE_READING_COUNT = 6;
+
+function ContinueReadingCard({ entry }: { entry: ReadingHistoryEntry }) {
+  const { primary, fallback } = getCoverImageCandidates(entry.cover);
+  const readUrl = `/read/${encodeURIComponent(entry.source)}/${encodeURIComponent(entry.slug)}/${encodeURIComponent(entry.chapter)}`;
+  const detailUrl = `/manga/${encodeURIComponent(entry.source)}/${encodeURIComponent(entry.slug)}`;
+
+  return (
+    <div className="cr-card">
+      <Link to={detailUrl} className="cr-cover-wrap" tabIndex={-1} aria-hidden="true">
+        <SmartImage
+          primarySrc={primary}
+          fallbackSrc={fallback}
+          alt={`Sampul ${entry.title}`}
+          className="cr-cover-img"
+          loading="eager"
+        />
+        <div className="cr-gradient" aria-hidden="true" />
+      </Link>
+      <div className="cr-body">
+        <Link to={detailUrl} className="cr-title">{entry.title}</Link>
+        <p className="cr-chapter">{entry.chapterTitle}</p>
+        <Link to={readUrl} className="cr-continue-btn">
+          <BookOpen size={13} aria-hidden="true" />
+          Lanjutkan
+        </Link>
+      </div>
+    </div>
+  );
+}
 
 export function HomePage() {
   const {
@@ -32,7 +64,10 @@ export function HomePage() {
     nsfwConfirmed,
     confirmNsfw,
     setSourcePickerOpen,
+    history,
   } = useApp();
+
+  const continueReading = history.slice(0, CONTINUE_READING_COUNT);
 
   const availableSorts = useMemo(() => activeSource?.sorts ?? EMPTY_SORTS, [activeSource]);
   const [activeSort, setActiveSort] = useState<string>('latest');
@@ -176,6 +211,34 @@ export function HomePage() {
           Ganti Sumber
         </button>
       </section>
+
+      {/* Continue Reading */}
+      {continueReading.length > 0 && (
+        <section style={{ marginBottom: 'var(--space-8)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-4)' }}>
+            <h2 style={{ fontSize: 'var(--text-base)', fontWeight: 700 }}>Lanjutkan Membaca</h2>
+            <Link
+              to="/history"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 'var(--space-1)',
+                fontSize: 'var(--text-xs)',
+                color: 'var(--text-secondary)',
+                fontWeight: 600,
+              }}
+            >
+              Semua
+              <ChevronRight size={13} aria-hidden="true" />
+            </Link>
+          </div>
+          <div className="cr-grid">
+            {continueReading.map((entry) => (
+              <ContinueReadingCard key={`${entry.source}-${entry.slug}`} entry={entry} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Controls: Dynamic Sort Tabs + Softkomik Category Filter */}
       <section

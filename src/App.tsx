@@ -3,6 +3,7 @@ import { AppShell } from './components/AppShell';
 import { EmptyState } from './components/EmptyState';
 import { AppProvider } from './context/AppContext';
 import { ExplorePage } from './pages/ExplorePage';
+import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
 import { MangaDetailPage } from './pages/MangaDetailPage';
 import { ReaderPage } from './pages/ReaderPage';
@@ -28,6 +29,14 @@ export function App() {
             element={
               <AppShell>
                 <ExplorePage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/history"
+            element={
+              <AppShell>
+                <HistoryPage />
               </AppShell>
             }
           />

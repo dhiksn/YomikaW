@@ -24,6 +24,7 @@ import {
   SLOW_CHAPTER_SOURCES,
 } from '../api/client';
 import type { ChapterItem, ChapterPagesData } from '../api/types';
+import { useApp } from '../context/AppContext';
 import { ErrorState } from '../components/ErrorState';
 import { SmartImage } from '../components/SmartImage';
 import './ReaderPage.css';
@@ -47,6 +48,7 @@ export function ReaderPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const state = (location.state as LocationState | null) || null;
+  const { saveHistory } = useApp();
 
   const [chapters, setChapters] = useState<ChapterItem[]>(state?.chapters || []);
   const [mangaTitle, setMangaTitle] = useState<string>(state?.mangaTitle || '');
@@ -123,6 +125,20 @@ export function ReaderPage() {
     loadChapter(controller.signal);
     return () => controller.abort();
   }, [loadChapter]);
+
+  // Save reading history when chapter loads successfully
+  useEffect(() => {
+    if (!data || !source || !slug || !chapter) return;
+    const title = mangaTitle || data.title || '';
+    const chapterTitle = data.title || `Chapter ${chapter}`;
+    saveHistory({
+      source,
+      slug,
+      title,
+      chapter,
+      chapterTitle,
+    });
+  }, [data, source, slug, chapter, mangaTitle, saveHistory]);
 
   // Track fullscreen state
   useEffect(() => {

@@ -103,6 +103,16 @@ export interface ApiErrorPayload {
   message?: string;
 }
 
+export interface ReadingHistoryEntry {
+  source: string;
+  slug: string;
+  title: string;
+  cover?: string;
+  chapter: string;
+  chapterTitle: string;
+  readAt: number; // timestamp ms
+}
+
 export interface ApiResponse<T> {
   success: boolean;
   author?: string;

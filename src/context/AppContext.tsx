@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ApiRequestError, fetchSources } from '../api/client';
-import type { SoftkomikCategory, SourceInfo } from '../api/types';
+import type { ReadingHistoryEntry, SoftkomikCategory, SourceInfo } from '../api/types';
+
+const MAX_HISTORY = 100;
 
 interface AppContextValue {
   sources: SourceInfo[];
@@ -16,6 +18,10 @@ interface AppContextValue {
   confirmNsfw: () => void;
   sourcePickerOpen: boolean;
   setSourcePickerOpen: (open: boolean) => void;
+  history: ReadingHistoryEntry[];
+  saveHistory: (entry: Omit<ReadingHistoryEntry, 'readAt'>) => void;
+  removeHistory: (source: string, slug: string) => void;
+  clearHistory: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -23,6 +29,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 const STORAGE_SOURCE_KEY = 'yomika.activeSource';
 const STORAGE_CATEGORY_KEY = 'yomika.softkomikCategory';
 const SESSION_NSFW_KEY = 'yomika.nsfwConfirmed';
+const STORAGE_HISTORY_KEY = 'yomika.readingHistory';
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [sources, setSources] = useState<SourceInfo[]>([]);
@@ -41,6 +48,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [nsfwConfirmed, setNsfwConfirmed] = useState<boolean>(() => {
     return sessionStorage.getItem(SESSION_NSFW_KEY) === 'true';
+  });
+
+  const [history, setHistory] = useState<ReadingHistoryEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_HISTORY_KEY);
+      return raw ? (JSON.parse(raw) as ReadingHistoryEntry[]) : [];
+    } catch {
+      return [];
+    }
   });
 
   const loadSources = useCallback((signal?: AbortSignal) => {
@@ -90,6 +106,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     sessionStorage.setItem(SESSION_NSFW_KEY, 'true');
   }, []);
 
+  const saveHistory = useCallback((entry: Omit<ReadingHistoryEntry, 'readAt'>) => {
+    setHistory((prev) => {
+      const filtered = prev.filter((h) => !(h.source === entry.source && h.slug === entry.slug));
+      const next = [{ ...entry, readAt: Date.now() }, ...filtered].slice(0, MAX_HISTORY);
+      localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const removeHistory = useCallback((source: string, slug: string) => {
+    setHistory((prev) => {
+      const next = prev.filter((h) => !(h.source === source && h.slug === slug));
+      localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const clearHistory = useCallback(() => {
+    setHistory([]);
+    localStorage.removeItem(STORAGE_HISTORY_KEY);
+  }, []);
+
   const activeSource = useMemo(() => {
     return sources.find((s) => s.id === activeSourceId) || null;
   }, [sources, activeSourceId]);
@@ -109,6 +147,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       confirmNsfw,
       sourcePickerOpen,
       setSourcePickerOpen,
+      history,
+      saveHistory,
+      removeHistory,
+      clearHistory,
     }),
     [
       sources,
@@ -123,6 +165,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       nsfwConfirmed,
       confirmNsfw,
       sourcePickerOpen,
+      history,
+      saveHistory,
+      removeHistory,
+      clearHistory,
     ],
   );
 

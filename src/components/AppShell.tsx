@@ -1,4 +1,4 @@
-import { ChevronDown, Compass, Home, Layers, Search } from 'lucide-react';
+import { ChevronDown, Compass, History, Home, Search } from 'lucide-react';
 import React, { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
@@ -46,6 +46,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <Compass size={16} aria-hidden="true" />
                 Jelajah
+              </NavLink>
+              <NavLink
+                to="/history"
+                className={({ isActive }) => `app-nav-link ${isActive ? 'is-active' : ''}`}
+              >
+                <History size={16} aria-hidden="true" />
+                Riwayat
               </NavLink>
             </nav>
           </div>
@@ -117,14 +124,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Search size={20} aria-hidden="true" />
           <span>Cari</span>
         </NavLink>
-        <button
-          type="button"
-          className="app-bottom-item"
-          onClick={() => setSourcePickerOpen(true)}
+        <NavLink
+          to="/history"
+          className={({ isActive }) => `app-bottom-item ${isActive ? 'is-active' : ''}`}
         >
-          <Layers size={20} aria-hidden="true" />
-          <span>Sumber</span>
-        </button>
+          <History size={20} aria-hidden="true" />
+          <span>Riwayat</span>
+        </NavLink>
       </nav>
 
       <SourcePicker />
