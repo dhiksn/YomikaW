@@ -20,6 +20,13 @@ interface AppContextValue {
   setSourcePickerOpen: (open: boolean) => void;
   history: ReadingHistoryEntry[];
   saveHistory: (entry: Omit<ReadingHistoryEntry, 'readAt'>) => void;
+  updateHistoryProgress: (
+    source: string,
+    slug: string,
+    chapter: string,
+    progress: Pick<ReadingHistoryEntry, 'scrollRatio' | 'pageIdx' | 'readMode'>,
+  ) => void;
+  updateHistoryCover: (source: string, slug: string, cover: string) => void;
   removeHistory: (source: string, slug: string) => void;
   clearHistory: () => void;
 }
@@ -108,13 +115,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const saveHistory = useCallback((entry: Omit<ReadingHistoryEntry, 'readAt'>) => {
     setHistory((prev) => {
+      const existing = prev.find((h) => h.source === entry.source && h.slug === entry.slug);
+      const sameChapter = existing && existing.chapter === entry.chapter;
       const filtered = prev.filter((h) => !(h.source === entry.source && h.slug === entry.slug));
-      const next = [{ ...entry, readAt: Date.now() }, ...filtered].slice(0, MAX_HISTORY);
+      const merged: ReadingHistoryEntry = {
+        ...entry,
+        cover: entry.cover ?? existing?.cover,
+        scrollRatio: entry.scrollRatio ?? (sameChapter ? existing?.scrollRatio : 0),
+        pageIdx: entry.pageIdx ?? (sameChapter ? existing?.pageIdx : 0),
+        readMode: entry.readMode ?? (sameChapter ? existing?.readMode : undefined),
+        readAt: Date.now(),
+      };
+      const next = [merged, ...filtered].slice(0, MAX_HISTORY);
       localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(next));
       return next;
     });
   }, []);
 
+  const updateHistoryProgress = useCallback(
+    (
+      source: string,
+      slug: string,
+      chapter: string,
+      progress: Pick<ReadingHistoryEntry, 'scrollRatio' | 'pageIdx' | 'readMode'>,
+    ) => {
+      setHistory((prev) => {
+        const idx = prev.findIndex(
+          (h) => h.source === source && h.slug === slug && h.chapter === chapter,
+        );
+        if (idx === -1) return prev;
+        const next = [...prev];
+        next[idx] = {
+          ...next[idx],
+          ...progress,
+          readAt: Date.now(),
+        };
+        localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(next));
+        return next;
+      });
+    },
+    [],
+  );
+
+  const updateHistoryCover = useCallback((source: string, slug: string, cover: string) => {
+    if (!cover) return;
+    setHistory((prev) => {
+      const idx = prev.findIndex((h) => h.source === source && h.slug === slug);
+      if (idx === -1 || prev[idx].cover === cover) return prev;
+      const next = [...prev];
+      next[idx] = { ...next[idx], cover };
+      localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
   const removeHistory = useCallback((source: string, slug: string) => {
     setHistory((prev) => {
       const next = prev.filter((h) => !(h.source === source && h.slug === slug));
@@ -149,6 +202,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSourcePickerOpen,
       history,
       saveHistory,
+      updateHistoryProgress,
+      updateHistoryCover,
       removeHistory,
       clearHistory,
     }),
@@ -167,6 +222,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sourcePickerOpen,
       history,
       saveHistory,
+      updateHistoryProgress,
+      updateHistoryCover,
       removeHistory,
       clearHistory,
     ],

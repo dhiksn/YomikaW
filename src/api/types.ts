@@ -111,6 +111,9 @@ export interface ReadingHistoryEntry {
   chapter: string;
   chapterTitle: string;
   readAt: number; // timestamp ms
+  scrollRatio?: number; // 0..1 for vertical scroll
+  pageIdx?: number; // 0-based index for single-page mode
+  readMode?: 'rtl' | 'vertical' | 'ltr';
 }
 
 export interface ApiResponse<T> {

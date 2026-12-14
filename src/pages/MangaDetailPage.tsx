@@ -17,7 +17,7 @@ import './MangaDetailPage.css';
 export function MangaDetailPage() {
   const { source = '', slug = '' } = useParams();
   const navigate = useNavigate();
-  const { setActiveSourceId } = useApp();
+  const { setActiveSourceId, history } = useApp();
 
   const [detail, setDetail] = useState<MangaDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -84,10 +84,17 @@ export function MangaDetailPage() {
 
   const latestChapter = detail.chapters[0];
   const firstChapter = detail.chapters[detail.chapters.length - 1];
+  const historyEntry = history.find((h) => h.source === source && h.slug === slug);
 
   const makeChapterUrl = (ch: typeof latestChapter) => {
     const segment = extractChapterSegment(slug, ch);
     return `/read/${encodeURIComponent(source)}/${encodeURIComponent(slug)}/${encodeURIComponent(segment)}`;
+  };
+
+  const chapterLinkState = {
+    chapters: detail.chapters,
+    mangaTitle: detail.title,
+    cover: detail.cover,
   };
 
   return (
@@ -214,12 +221,31 @@ export function MangaDetailPage() {
 
               {detail.chapters.length > 0 && (
                 <div className="md-cta-row">
-                  <Link to={makeChapterUrl(firstChapter)} className="md-btn-primary">
-                    <BookOpen size={17} aria-hidden="true" />
-                    Mulai Baca ({firstChapter.title})
-                  </Link>
+                  {historyEntry ? (
+                    <Link
+                      to={`/read/${encodeURIComponent(source)}/${encodeURIComponent(slug)}/${encodeURIComponent(historyEntry.chapter)}`}
+                      state={chapterLinkState}
+                      className="md-btn-primary"
+                    >
+                      <BookOpen size={17} aria-hidden="true" />
+                      Lanjutkan ({historyEntry.chapterTitle})
+                    </Link>
+                  ) : (
+                    <Link
+                      to={makeChapterUrl(firstChapter)}
+                      state={chapterLinkState}
+                      className="md-btn-primary"
+                    >
+                      <BookOpen size={17} aria-hidden="true" />
+                      Mulai Baca ({firstChapter.title})
+                    </Link>
+                  )}
                   {latestChapter !== firstChapter && (
-                    <Link to={makeChapterUrl(latestChapter)} className="md-btn-secondary">
+                    <Link
+                      to={makeChapterUrl(latestChapter)}
+                      state={chapterLinkState}
+                      className="md-btn-secondary"
+                    >
                       Chapter Terbaru ({latestChapter.title})
                     </Link>
                   )}
@@ -284,7 +310,7 @@ export function MangaDetailPage() {
               <Link
                 key={`${ch.slug}-${idx}`}
                 to={makeChapterUrl(ch)}
-                state={{ chapters: detail.chapters, mangaTitle: detail.title }}
+                state={chapterLinkState}
                 className="md-chapter-item"
               >
                 <span className="md-chapter-title">{ch.title}</span>

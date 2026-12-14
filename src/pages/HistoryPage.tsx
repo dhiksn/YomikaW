@@ -1,6 +1,7 @@
 import { BookOpen, Clock, Trash2, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { getCoverImageCandidates } from '../api/client';
+import { fetchMangaDetail, getCoverImageCandidates } from '../api/client';
 import type { ReadingHistoryEntry } from '../api/types';
 import { SmartImage } from '../components/SmartImage';
 import { useApp } from '../context/AppContext';
@@ -32,12 +33,20 @@ function HistoryCard({ entry, onRemove }: { entry: ReadingHistoryEntry; onRemove
           alt={`Sampul ${entry.title}`}
           className="hc-cover-img"
           loading="lazy"
+          referrerPolicy="no-referrer"
         />
       </Link>
 
       <div className="hc-body">
         <Link to={detailUrl} className="hc-title">{entry.title}</Link>
-        <p className="hc-chapter">{entry.chapterTitle}</p>
+        <p className="hc-chapter">
+          {entry.chapterTitle}
+          {entry.readMode && entry.readMode !== 'vertical' && typeof entry.pageIdx === 'number'
+            ? ` · Hal. ${entry.pageIdx + 1}`
+            : typeof entry.scrollRatio === 'number' && entry.scrollRatio > 0.02
+              ? ` · ${Math.round(entry.scrollRatio * 100)}%`
+              : ''}
+        </p>
         <p className="hc-meta">
           <Clock size={11} aria-hidden="true" />
           {timeAgo(entry.readAt)}
@@ -64,7 +73,28 @@ function HistoryCard({ entry, onRemove }: { entry: ReadingHistoryEntry; onRemove
 }
 
 export function HistoryPage() {
-  const { history, removeHistory, clearHistory } = useApp();
+  const { history, updateHistoryCover, removeHistory, clearHistory } = useApp();
+  const backfilledRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const missing = history.filter((h) => !h.cover).slice(0, 12);
+    if (!missing.length) return;
+    const controller = new AbortController();
+
+    missing.forEach((entry) => {
+      const key = `${entry.source}::${entry.slug}`;
+      if (backfilledRef.current.has(key)) return;
+      backfilledRef.current.add(key);
+
+      fetchMangaDetail(entry.source, entry.slug, controller.signal)
+        .then((detail) => {
+          if (detail.cover) updateHistoryCover(entry.source, entry.slug, detail.cover);
+        })
+        .catch(() => {});
+    });
+
+    return () => controller.abort();
+  }, [history, updateHistoryCover]);
 
   return (
     <div className="container" style={{ paddingBlock: 'var(--space-6)' }}>

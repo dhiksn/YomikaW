@@ -32,6 +32,7 @@ import './ReaderPage.css';
 interface LocationState {
   chapters?: ChapterItem[];
   mangaTitle?: string;
+  cover?: string;
 }
 
 type ReadMode = 'rtl' | 'vertical' | 'ltr';
@@ -48,10 +49,11 @@ export function ReaderPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const state = (location.state as LocationState | null) || null;
-  const { saveHistory } = useApp();
+  const { history, saveHistory, updateHistoryProgress } = useApp();
 
   const [chapters, setChapters] = useState<ChapterItem[]>(state?.chapters || []);
   const [mangaTitle, setMangaTitle] = useState<string>(state?.mangaTitle || '');
+  const [mangaCover, setMangaCover] = useState<string | undefined>(state?.cover);
   const [data, setData] = useState<ChapterPagesData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -67,6 +69,9 @@ export function ReaderPage() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
   const lastScrollY = useRef(0);
+  const canvasRef = useRef<HTMLElement>(null);
+  const restoredKeyRef = useRef<string>('');
+  const progressSaveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setSelectedCdn(MULTI_CDN_CONFIG[source]?.defaults[0] || '');
@@ -84,6 +89,7 @@ export function ReaderPage() {
       .then((detail) => {
         setChapters(detail.chapters || []);
         if (detail.title) setMangaTitle(detail.title);
+        if (detail.cover) setMangaCover(detail.cover);
       })
       .catch(() => {
         // Non-blocking
@@ -135,10 +141,73 @@ export function ReaderPage() {
       source,
       slug,
       title,
+      cover: mangaCover,
       chapter,
       chapterTitle,
     });
-  }, [data, source, slug, chapter, mangaTitle, saveHistory]);
+  }, [data, source, slug, chapter, mangaTitle, mangaCover, saveHistory]);
+
+  // Restore saved scroll position or page index once chapter pages render
+  useEffect(() => {
+    if (loading || !data?.pages?.length || !source || !slug || !chapter) return;
+    const key = `${source}::${slug}::${chapter}`;
+    if (restoredKeyRef.current === key) return;
+    restoredKeyRef.current = key;
+
+    const saved = history.find(
+      (h) => h.source === source && h.slug === slug && h.chapter === chapter,
+    );
+    if (!saved) return;
+
+    if (saved.readMode) {
+      setReadMode(saved.readMode);
+    }
+
+    if (saved.readMode && saved.readMode !== 'vertical') {
+      const targetIdx = Math.min(Math.max(0, saved.pageIdx ?? 0), data.pages.length - 1);
+      setCurrentPageIdx(targetIdx);
+      return;
+    }
+
+    const ratio = saved.scrollRatio ?? 0;
+    if (ratio <= 0.02) return;
+
+    let cancelled = false;
+    const applyScroll = () => {
+      if (cancelled) return;
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      if (docHeight > 0) {
+        window.scrollTo({ top: Math.round(ratio * docHeight), behavior: 'auto' });
+      }
+    };
+
+    const stopRestore = () => {
+      cancelled = true;
+    };
+    window.addEventListener('wheel', stopRestore, { passive: true, once: true });
+    window.addEventListener('touchstart', stopRestore, { passive: true, once: true });
+
+    const raf = window.requestAnimationFrame(applyScroll);
+    const observer =
+      typeof ResizeObserver !== 'undefined' && canvasRef.current
+        ? new ResizeObserver(() => applyScroll())
+        : null;
+    if (observer && canvasRef.current) {
+      observer.observe(canvasRef.current);
+    }
+    const stopTimer = window.setTimeout(() => {
+      observer?.disconnect();
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(stopTimer);
+      observer?.disconnect();
+      window.removeEventListener('wheel', stopRestore);
+      window.removeEventListener('touchstart', stopRestore);
+    };
+  }, [loading, data, source, slug, chapter, history]);
 
   // Track fullscreen state
   useEffect(() => {
@@ -167,8 +236,21 @@ export function ReaderPage() {
       if (readMode !== 'vertical') return;
       const y = window.scrollY;
       const docHeight = document.documentElement.scrollHeight - window.innerHeight;
-      const pct = docHeight > 0 ? Math.min(100, Math.max(0, Math.round((y / docHeight) * 100))) : 0;
+      const ratio = docHeight > 0 ? Math.min(1, Math.max(0, y / docHeight)) : 0;
+      const pct = Math.round(ratio * 100);
       setScrollProgress(pct);
+
+      if (data?.pages?.length && source && slug && chapter) {
+        if (progressSaveTimerRef.current) {
+          window.clearTimeout(progressSaveTimerRef.current);
+        }
+        progressSaveTimerRef.current = window.setTimeout(() => {
+          updateHistoryProgress(source, slug, chapter, {
+            scrollRatio: ratio,
+            readMode: 'vertical',
+          });
+        }, 400);
+      }
 
       if (!panelOpen) {
         if (y > lastScrollY.current + 24 && y > 120) {
@@ -181,17 +263,28 @@ export function ReaderPage() {
     };
 
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [readMode, panelOpen]);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (progressSaveTimerRef.current) {
+        window.clearTimeout(progressSaveTimerRef.current);
+      }
+    };
+  }, [readMode, panelOpen, data?.pages?.length, source, slug, chapter, updateHistoryProgress]);
 
-  // Update progress bar in single-page modes
+  // Update progress bar & persist page index in single-page modes
   useEffect(() => {
     if (readMode === 'vertical') return;
     const total = data?.pages?.length || 0;
     if (total > 0) {
       setScrollProgress(Math.round(((currentPageIdx + 1) / total) * 100));
+      if (source && slug && chapter) {
+        updateHistoryProgress(source, slug, chapter, {
+          pageIdx: currentPageIdx,
+          readMode,
+        });
+      }
     }
-  }, [readMode, currentPageIdx, data?.pages?.length]);
+  }, [readMode, currentPageIdx, data?.pages?.length, source, slug, chapter, updateHistoryProgress]);
 
   const { prevChapter, nextChapter } = useMemo(() => {
     if (!chapters.length) return { prevChapter: null, nextChapter: null };
@@ -480,6 +573,7 @@ export function ReaderPage() {
 
       {/* Main Reader Canvas */}
       <main
+        ref={canvasRef}
         className={`reader-canvas width-${widthMode}`}
         onClick={() => {
           if (panelOpen) {

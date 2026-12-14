@@ -86,6 +86,7 @@
 }
 
 .hc-cover-wrap {
+  position: relative;
   flex-shrink: 0;
   width: 56px;
   aspect-ratio: 3 / 4;

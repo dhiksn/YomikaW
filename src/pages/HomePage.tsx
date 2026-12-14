@@ -1,7 +1,7 @@
 import { AlertTriangle, BookOpen, ChevronRight, Layers, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { fetchListing, getCoverImageCandidates } from '../api/client';
+import { fetchListing, fetchMangaDetail, getCoverImageCandidates } from '../api/client';
 import type { MangaItem, PaginationInfo, ReadingHistoryEntry, SoftkomikCategory, SortOption } from '../api/types';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
@@ -37,12 +37,20 @@ function ContinueReadingCard({ entry }: { entry: ReadingHistoryEntry }) {
           alt={`Sampul ${entry.title}`}
           className="cr-cover-img"
           loading="eager"
+          referrerPolicy="no-referrer"
         />
         <div className="cr-gradient" aria-hidden="true" />
       </Link>
       <div className="cr-body">
         <Link to={detailUrl} className="cr-title">{entry.title}</Link>
-        <p className="cr-chapter">{entry.chapterTitle}</p>
+        <p className="cr-chapter">
+          {entry.chapterTitle}
+          {entry.readMode && entry.readMode !== 'vertical' && typeof entry.pageIdx === 'number'
+            ? ` · Hal. ${entry.pageIdx + 1}`
+            : typeof entry.scrollRatio === 'number' && entry.scrollRatio > 0.02
+              ? ` · ${Math.round(entry.scrollRatio * 100)}%`
+              : ''}
+        </p>
         <Link to={readUrl} className="cr-continue-btn">
           <BookOpen size={13} aria-hidden="true" />
           Lanjutkan
@@ -65,9 +73,11 @@ export function HomePage() {
     confirmNsfw,
     setSourcePickerOpen,
     history,
+    updateHistoryCover,
   } = useApp();
 
   const continueReading = history.slice(0, CONTINUE_READING_COUNT);
+  const backfilledRef = useRef<Set<string>>(new Set());
 
   const availableSorts = useMemo(() => activeSource?.sorts ?? EMPTY_SORTS, [activeSource]);
   const [activeSort, setActiveSort] = useState<string>('latest');
@@ -79,6 +89,36 @@ export function HomePage() {
   const [pendingNsfwCat, setPendingNsfwCat] = useState<SoftkomikCategory | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+
+  // Backfill cover images for older history entries that were saved without cover
+  useEffect(() => {
+    const missing = continueReading.filter((h) => !h.cover);
+    if (!missing.length) return;
+
+    const controller = new AbortController();
+    missing.forEach((entry) => {
+      const fromListing =
+        entry.source === activeSourceId
+          ? items.find((m) => m.slug === entry.slug && m.cover)?.cover
+          : undefined;
+      if (fromListing) {
+        updateHistoryCover(entry.source, entry.slug, fromListing);
+        return;
+      }
+
+      const key = `${entry.source}::${entry.slug}`;
+      if (backfilledRef.current.has(key)) return;
+      backfilledRef.current.add(key);
+
+      fetchMangaDetail(entry.source, entry.slug, controller.signal)
+        .then((detail) => {
+          if (detail.cover) updateHistoryCover(entry.source, entry.slug, detail.cover);
+        })
+        .catch(() => {});
+    });
+
+    return () => controller.abort();
+  }, [continueReading, activeSourceId, items, updateHistoryCover]);
 
   // Sync activeSort to a supported sort whenever activeSource changes
   useEffect(() => {
