@@ -71,7 +71,9 @@ export function ReaderPage() {
   const lastScrollY = useRef(0);
   const canvasRef = useRef<HTMLElement>(null);
   const restoredKeyRef = useRef<string>('');
+  const isRestoringRef = useRef(false);
   const progressSaveTimerRef = useRef<number | null>(null);
+  const [eagerLimit, setEagerLimit] = useState(3);
 
   useEffect(() => {
     setSelectedCdn(MULTI_CDN_CONFIG[source]?.defaults[0] || '');
@@ -169,23 +171,49 @@ export function ReaderPage() {
       return;
     }
 
+    const targetPageIdx =
+      typeof saved.pageIdx === 'number'
+        ? Math.min(Math.max(0, saved.pageIdx), data.pages.length - 1)
+        : null;
+    const pageOffsetRatio = saved.pageOffsetRatio ?? 0;
     const ratio = saved.scrollRatio ?? 0;
-    if (ratio <= 0.02) return;
+
+    if ((targetPageIdx === null || (targetPageIdx === 0 && pageOffsetRatio <= 0.02)) && ratio <= 0.02) {
+      return;
+    }
+
+    if (targetPageIdx !== null) {
+      setEagerLimit((prev) => Math.max(prev, targetPageIdx + 5));
+    }
 
     let cancelled = false;
+    isRestoringRef.current = true;
+
     const applyScroll = () => {
       if (cancelled) return;
+      if (targetPageIdx !== null && canvasRef.current) {
+        const el = canvasRef.current.querySelector<HTMLElement>(
+          `[data-page-idx="${targetPageIdx}"]`,
+        );
+        if (el) {
+          const targetY = Math.round(el.offsetTop + pageOffsetRatio * el.offsetHeight);
+          window.scrollTo({ top: targetY, behavior: 'auto' });
+          return;
+        }
+      }
       const docHeight = document.documentElement.scrollHeight - window.innerHeight;
-      if (docHeight > 0) {
+      if (docHeight > 0 && ratio > 0) {
         window.scrollTo({ top: Math.round(ratio * docHeight), behavior: 'auto' });
       }
     };
 
     const stopRestore = () => {
       cancelled = true;
+      isRestoringRef.current = false;
     };
     window.addEventListener('wheel', stopRestore, { passive: true, once: true });
     window.addEventListener('touchstart', stopRestore, { passive: true, once: true });
+    window.addEventListener('pointerdown', stopRestore, { passive: true, once: true });
 
     const raf = window.requestAnimationFrame(applyScroll);
     const observer =
@@ -197,15 +225,18 @@ export function ReaderPage() {
     }
     const stopTimer = window.setTimeout(() => {
       observer?.disconnect();
-    }, 3000);
+      isRestoringRef.current = false;
+    }, 6000);
 
     return () => {
       cancelled = true;
+      isRestoringRef.current = false;
       window.cancelAnimationFrame(raf);
       window.clearTimeout(stopTimer);
       observer?.disconnect();
       window.removeEventListener('wheel', stopRestore);
       window.removeEventListener('touchstart', stopRestore);
+      window.removeEventListener('pointerdown', stopRestore);
     };
   }, [loading, data, source, slug, chapter, history]);
 
@@ -230,26 +261,53 @@ export function ReaderPage() {
     );
   };
 
-  // Scroll progress & auto-hide dock
+  const measureVerticalProgress = useCallback(() => {
+    const y = window.scrollY;
+    const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+    const scrollRatio = docHeight > 0 ? Math.min(1, Math.max(0, y / docHeight)) : 0;
+
+    let pageIdx = 0;
+    let pageOffsetRatio = 0;
+    if (canvasRef.current) {
+      const wraps = canvasRef.current.querySelectorAll<HTMLElement>('[data-page-idx]');
+      for (const el of wraps) {
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom > 40) {
+          pageIdx = Number(el.dataset.pageIdx || 0);
+          pageOffsetRatio = Math.max(0, Math.min(1, -rect.top / Math.max(1, rect.height)));
+          break;
+        }
+      }
+    }
+    return { scrollRatio, pageIdx, pageOffsetRatio };
+  }, []);
+
+  // Scroll progress, auto-hide dock, and flush progress on leave/unmount
   useEffect(() => {
+    const flushProgress = () => {
+      if (isRestoringRef.current || readMode !== 'vertical') return;
+      if (!data?.pages?.length || !source || !slug || !chapter) return;
+      const { scrollRatio, pageIdx, pageOffsetRatio } = measureVerticalProgress();
+      updateHistoryProgress(source, slug, chapter, {
+        scrollRatio,
+        pageIdx,
+        pageOffsetRatio,
+        readMode: 'vertical',
+      });
+    };
+
     const onScroll = () => {
       if (readMode !== 'vertical') return;
       const y = window.scrollY;
       const docHeight = document.documentElement.scrollHeight - window.innerHeight;
       const ratio = docHeight > 0 ? Math.min(1, Math.max(0, y / docHeight)) : 0;
-      const pct = Math.round(ratio * 100);
-      setScrollProgress(pct);
+      setScrollProgress(Math.round(ratio * 100));
 
-      if (data?.pages?.length && source && slug && chapter) {
+      if (!isRestoringRef.current && data?.pages?.length && source && slug && chapter) {
         if (progressSaveTimerRef.current) {
           window.clearTimeout(progressSaveTimerRef.current);
         }
-        progressSaveTimerRef.current = window.setTimeout(() => {
-          updateHistoryProgress(source, slug, chapter, {
-            scrollRatio: ratio,
-            readMode: 'vertical',
-          });
-        }, 400);
+        progressSaveTimerRef.current = window.setTimeout(flushProgress, 250);
       }
 
       if (!panelOpen) {
@@ -262,14 +320,32 @@ export function ReaderPage() {
       lastScrollY.current = y;
     };
 
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushProgress();
+    };
+
     window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('pagehide', flushProgress);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      flushProgress();
       window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('pagehide', flushProgress);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       if (progressSaveTimerRef.current) {
         window.clearTimeout(progressSaveTimerRef.current);
       }
     };
-  }, [readMode, panelOpen, data?.pages?.length, source, slug, chapter, updateHistoryProgress]);
+  }, [
+    readMode,
+    panelOpen,
+    data?.pages?.length,
+    source,
+    slug,
+    chapter,
+    measureVerticalProgress,
+    updateHistoryProgress,
+  ]);
 
   // Update progress bar & persist page index in single-page modes
   useEffect(() => {
@@ -659,13 +735,13 @@ export function ReaderPage() {
             {data.pages.map((page, idx) => {
               const { primary, fallback } = getPageImageCandidates(page);
               return (
-                <div key={`${page.page}-${idx}`} className="reader-page-wrap">
+                <div key={`${page.page}-${idx}`} data-page-idx={idx} className="reader-page-wrap">
                   <SmartImage
                     primarySrc={primary}
                     fallbackSrc={fallback}
                     alt={`Halaman ${page.page || idx + 1}`}
                     className="reader-page-img"
-                    loading={idx < 3 ? 'eager' : 'lazy'}
+                    loading={idx < eagerLimit ? 'eager' : 'lazy'}
                   />
                 </div>
               );

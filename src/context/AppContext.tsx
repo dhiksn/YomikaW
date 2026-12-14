@@ -24,7 +24,7 @@ interface AppContextValue {
     source: string,
     slug: string,
     chapter: string,
-    progress: Pick<ReadingHistoryEntry, 'scrollRatio' | 'pageIdx' | 'readMode'>,
+    progress: Pick<ReadingHistoryEntry, 'scrollRatio' | 'pageIdx' | 'pageOffsetRatio' | 'readMode'>,
   ) => void;
   updateHistoryCover: (source: string, slug: string, cover: string) => void;
   removeHistory: (source: string, slug: string) => void;
@@ -137,7 +137,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       source: string,
       slug: string,
       chapter: string,
-      progress: Pick<ReadingHistoryEntry, 'scrollRatio' | 'pageIdx' | 'readMode'>,
+      progress: Pick<ReadingHistoryEntry, 'scrollRatio' | 'pageIdx' | 'pageOffsetRatio' | 'readMode'>,
     ) => {
       setHistory((prev) => {
         const idx = prev.findIndex(

@@ -112,7 +112,8 @@ export interface ReadingHistoryEntry {
   chapterTitle: string;
   readAt: number; // timestamp ms
   scrollRatio?: number; // 0..1 for vertical scroll
-  pageIdx?: number; // 0-based index for single-page mode
+  pageIdx?: number; // 0-based index for single-page or vertical anchor
+  pageOffsetRatio?: number; // 0..1 offset within pageIdx
   readMode?: 'rtl' | 'vertical' | 'ltr';
 }
 
