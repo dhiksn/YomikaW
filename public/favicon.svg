@@ -1,16 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
-  <!-- Background rounded square -->
+  <defs>
+    <linearGradient id="left" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff4d50"/>
+      <stop offset="1" stop-color="#e5383b"/>
+    </linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d62828"/>
+      <stop offset="1" stop-color="#a4161a"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
   <rect width="48" height="48" rx="11" fill="#0b0b0d"/>
 
-  <!-- Abstract Y: left arm (top-left diagonal going down-right to center) -->
-  <polygon points="4,4 13,4 24,20 15,20" fill="#e5383b"/>
+  <!-- Y: sisi kiri (terang) -->
+  <polygon points="10,9 19,9 24,17.4 24,39 19.5,39 19.5,25" fill="url(#left)"/>
 
-  <!-- Abstract Y: right arm (top-right diagonal going down-left to center) -->
-  <polygon points="35,4 44,4 33,20 24,20" fill="#c0191c"/>
-
-  <!-- Abstract Y: stem (center going straight down) -->
-  <polygon points="24,20 33,20 33,44 15,44 15,20" fill="#e5383b"/>
-
-  <!-- Subtle highlight slash on stem -->
-  <polygon points="15,20 24,20 24,44 15,44" fill="#ff4d50" opacity="0.18"/>
+  <!-- Y: sisi kanan (gelap) -->
+  <polygon points="24,17.4 29,9 38,9 28.5,25 28.5,39 24,39" fill="url(#right)"/>
 </svg>
