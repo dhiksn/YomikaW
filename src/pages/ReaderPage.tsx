@@ -72,6 +72,9 @@ export function ReaderPage() {
   const canvasRef = useRef<HTMLElement>(null);
   const restoredKeyRef = useRef<string>('');
   const isRestoringRef = useRef(false);
+  const canSaveProgressRef = useRef(false);
+  const panelOpenRef = useRef(panelOpen);
+  panelOpenRef.current = panelOpen;
   const progressSaveTimerRef = useRef<number | null>(null);
   const [eagerLimit, setEagerLimit] = useState(3);
 
@@ -159,7 +162,10 @@ export function ReaderPage() {
     const saved = history.find(
       (h) => h.source === source && h.slug === slug && h.chapter === chapter,
     );
-    if (!saved) return;
+    if (!saved) {
+      canSaveProgressRef.current = true;
+      return;
+    }
 
     if (saved.readMode) {
       setReadMode(saved.readMode);
@@ -168,6 +174,7 @@ export function ReaderPage() {
     if (saved.readMode && saved.readMode !== 'vertical') {
       const targetIdx = Math.min(Math.max(0, saved.pageIdx ?? 0), data.pages.length - 1);
       setCurrentPageIdx(targetIdx);
+      canSaveProgressRef.current = true;
       return;
     }
 
@@ -179,15 +186,18 @@ export function ReaderPage() {
     const ratio = saved.scrollRatio ?? 0;
 
     if ((targetPageIdx === null || (targetPageIdx === 0 && pageOffsetRatio <= 0.02)) && ratio <= 0.02) {
+      canSaveProgressRef.current = true;
       return;
     }
 
     if (targetPageIdx !== null) {
+      setCurrentPageIdx(targetPageIdx);
       setEagerLimit((prev) => Math.max(prev, targetPageIdx + 5));
     }
 
     let cancelled = false;
     isRestoringRef.current = true;
+    canSaveProgressRef.current = false;
 
     const applyScroll = () => {
       if (cancelled) return;
@@ -210,6 +220,7 @@ export function ReaderPage() {
     const stopRestore = () => {
       cancelled = true;
       isRestoringRef.current = false;
+      canSaveProgressRef.current = true;
     };
     window.addEventListener('wheel', stopRestore, { passive: true, once: true });
     window.addEventListener('touchstart', stopRestore, { passive: true, once: true });
@@ -226,11 +237,13 @@ export function ReaderPage() {
     const stopTimer = window.setTimeout(() => {
       observer?.disconnect();
       isRestoringRef.current = false;
+      canSaveProgressRef.current = true;
     }, 6000);
 
     return () => {
       cancelled = true;
       isRestoringRef.current = false;
+      canSaveProgressRef.current = true;
       window.cancelAnimationFrame(raf);
       window.clearTimeout(stopTimer);
       observer?.disconnect();
@@ -282,10 +295,28 @@ export function ReaderPage() {
     return { scrollRatio, pageIdx, pageOffsetRatio };
   }, []);
 
+  const jumpToPage = useCallback(
+    (targetIdx: number) => {
+      const total = data?.pages?.length || 0;
+      if (!total) return;
+      const clamped = Math.min(Math.max(0, targetIdx), total - 1);
+      setCurrentPageIdx(clamped);
+
+      if (readMode === 'vertical' && canvasRef.current) {
+        setEagerLimit((prev) => Math.max(prev, clamped + 4));
+        const el = canvasRef.current.querySelector<HTMLElement>(`[data-page-idx="${clamped}"]`);
+        if (el) {
+          window.scrollTo({ top: el.offsetTop, behavior: 'auto' });
+        }
+      }
+    },
+    [data?.pages?.length, readMode],
+  );
+
   // Scroll progress, auto-hide dock, and flush progress on leave/unmount
   useEffect(() => {
     const flushProgress = () => {
-      if (isRestoringRef.current || readMode !== 'vertical') return;
+      if (!canSaveProgressRef.current || isRestoringRef.current || readMode !== 'vertical') return;
       if (!data?.pages?.length || !source || !slug || !chapter) return;
       const { scrollRatio, pageIdx, pageOffsetRatio } = measureVerticalProgress();
       updateHistoryProgress(source, slug, chapter, {
@@ -303,14 +334,19 @@ export function ReaderPage() {
       const ratio = docHeight > 0 ? Math.min(1, Math.max(0, y / docHeight)) : 0;
       setScrollProgress(Math.round(ratio * 100));
 
-      if (!isRestoringRef.current && data?.pages?.length && source && slug && chapter) {
+      if (!isRestoringRef.current) {
+        const { pageIdx } = measureVerticalProgress();
+        setCurrentPageIdx(pageIdx);
+      }
+
+      if (canSaveProgressRef.current && !isRestoringRef.current && data?.pages?.length && source && slug && chapter) {
         if (progressSaveTimerRef.current) {
           window.clearTimeout(progressSaveTimerRef.current);
         }
         progressSaveTimerRef.current = window.setTimeout(flushProgress, 250);
       }
 
-      if (!panelOpen) {
+      if (!panelOpenRef.current) {
         if (y > lastScrollY.current + 24 && y > 120) {
           setDockVisible(false);
         } else if (y < lastScrollY.current - 24 || y < 60) {
@@ -338,7 +374,6 @@ export function ReaderPage() {
     };
   }, [
     readMode,
-    panelOpen,
     data?.pages?.length,
     source,
     slug,
@@ -814,6 +849,52 @@ export function ReaderPage() {
           </div>
         )}
       </main>
+
+      {/* Bottom Floating Progress Control */}
+      {!loading && !error && totalPages > 0 && (
+        <div
+          role="region"
+          aria-label="Kontrol progres baca"
+          className={`reader-bottom-pill ${dockVisible || panelOpen ? '' : 'is-hidden'}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="reader-pill-arrow"
+            disabled={!prevChapter}
+            onClick={() => goToChapter(prevChapter)}
+            aria-label="Chapter sebelumnya"
+            title="Chapter sebelumnya"
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
+
+          <input
+            type="range"
+            min={0}
+            max={Math.max(0, totalPages - 1)}
+            value={Math.min(currentPageIdx, Math.max(0, totalPages - 1))}
+            onChange={(e) => jumpToPage(Number(e.target.value))}
+            aria-label="Geser ke halaman"
+            className="reader-pill-range"
+          />
+
+          <span className="reader-pill-label">
+            {currentPageIdx + 1}/{totalPages}
+          </span>
+
+          <button
+            type="button"
+            className="reader-pill-arrow"
+            disabled={!nextChapter}
+            onClick={() => goToChapter(nextChapter)}
+            aria-label="Chapter berikutnya"
+            title="Chapter berikutnya"
+          >
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
