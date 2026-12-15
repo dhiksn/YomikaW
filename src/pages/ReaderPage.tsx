@@ -775,6 +775,7 @@ export function ReaderPage() {
                     primarySrc={primary}
                     fallbackSrc={fallback}
                     alt={`Halaman ${page.page || idx + 1}`}
+                    loadingLabel={`Memuat halaman ${page.page || idx + 1}...`}
                     className="reader-page-img"
                     loading={idx < eagerLimit ? 'eager' : 'lazy'}
                   />

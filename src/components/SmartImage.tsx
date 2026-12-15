@@ -6,6 +6,7 @@ interface SmartImageProps {
   alt: string;
   className?: string;
   loading?: 'lazy' | 'eager';
+  loadingLabel?: string;
   referrerPolicy?: React.HTMLAttributeReferrerPolicy;
   fetchPriority?: 'high' | 'low' | 'auto';
   onFinalError?: () => void;
@@ -17,6 +18,7 @@ export function SmartImage({
   alt,
   className = '',
   loading = 'lazy',
+  loadingLabel,
   referrerPolicy,
   fetchPriority,
   onFinalError,
@@ -83,8 +85,22 @@ export function SmartImage({
             position: 'absolute',
             inset: 0,
             borderRadius: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px',
+            color: 'var(--text-muted)',
+            fontSize: 'var(--text-xs)',
           }}
-        />
+        >
+          {loadingLabel && (
+            <>
+              <span className="spinner" style={{ width: 20, height: 20, borderWidth: 2 }} />
+              <span className="font-mono">{loadingLabel}</span>
+            </>
+          )}
+        </div>
       )}
       <img
         src={currentSrc}
